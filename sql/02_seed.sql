@@ -1,0 +1,25 @@
+WHENEVER SQLERROR EXIT SQL.SQLCODE ROLLBACK
+MERGE INTO bank_accounts a USING (SELECT 'A100' AS account_id FROM dual) s
+ON (a.account_id = s.account_id)
+WHEN NOT MATCHED THEN INSERT VALUES ('A100', 'STANDARD', 'INR');
+
+INSERT INTO bank_transactions
+SELECT 'TX100', 'A100', 'TRANSFER', 'Outgoing transfer', 'DEBIT', 500, DATE '2026-11-22', NULL FROM dual
+WHERE NOT EXISTS (SELECT 1 FROM bank_transactions WHERE txn_id = 'TX100');
+INSERT INTO bank_transactions
+SELECT 'TX101', 'A100', 'TRANSFER_FEE', 'Transfer fee', 'DEBIT', 5, DATE '2026-11-22', 'TX100' FROM dual
+WHERE NOT EXISTS (SELECT 1 FROM bank_transactions WHERE txn_id = 'TX101');
+INSERT INTO bank_transactions
+SELECT 'TX200', 'A100', 'TRANSFER', 'Outgoing transfer', 'DEBIT', 1200, DATE '2026-11-23', NULL FROM dual
+WHERE NOT EXISTS (SELECT 1 FROM bank_transactions WHERE txn_id = 'TX200');
+INSERT INTO bank_transactions
+SELECT 'TX201', 'A100', 'REVERSAL', 'Transfer reversal', 'CREDIT', 1200, DATE '2026-11-24', 'TX200' FROM dual
+WHERE NOT EXISTS (SELECT 1 FROM bank_transactions WHERE txn_id = 'TX201');
+
+INSERT INTO bank_events
+SELECT 'EV200', 'TX200', TIMESTAMP '2026-11-23 14:35:00', 'TRANSFER_FAILED' FROM dual
+WHERE NOT EXISTS (SELECT 1 FROM bank_events WHERE event_id = 'EV200');
+INSERT INTO bank_events
+SELECT 'EV201', 'TX201', TIMESTAMP '2026-11-24 09:15:00', 'REVERSAL_POSTED' FROM dual
+WHERE NOT EXISTS (SELECT 1 FROM bank_events WHERE event_id = 'EV201');
+COMMIT;

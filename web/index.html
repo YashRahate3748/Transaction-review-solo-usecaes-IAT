@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transaction Review</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;background:#f4f7f8;color:#182b33;margin:0;padding:36px 18px}
+main{max-width:760px;margin:auto} h1,h2{line-height:1.15} section{background:white;border:1px solid #d8e2e4;border-radius:14px;padding:22px;margin:20px 0}
+label{display:block;margin:12px 0} input,textarea{box-sizing:border-box;width:100%;padding:9px;border:1px solid #aabcc1;border-radius:6px;font:inherit} textarea{min-height:80px}
+button,select{font:inherit;padding:8px 13px;border-radius:7px;border:1px solid #326d65;margin:4px 3px 4px 0} button{background:#0c655b;color:white;cursor:pointer} button:disabled{opacity:.55;cursor:wait}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf5f4;padding:15px;border-radius:8px;min-height:24px}
+.result{margin-top:16px;overflow-wrap:anywhere}
+.result:empty,.result pre:empty{display:none}
+.draft-card{padding:18px;background:#f0f7f5;border:1px solid #c6e0d9;border-radius:10px}
+.draft-status{display:inline-block;background:#fff3d6;color:#634500;border-radius:20px;padding:3px 10px;font-size:.85rem;font-weight:650}
+.draft-card h3{margin:12px 0 8px}
+.draft-card p{margin:9px 0}
+.source-list{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}
+.source-list li{background:white;border:1px solid #c6ded8;border-radius:7px;padding:2px 8px;font-size:.85rem}
+.source-marker{font-size:.75em;color:#0c655b;margin-left:.35em}
+</style>
+</head>
+<body><main>
+<h1>Transaction review</h1>
+<p>Officer workspace for synthetic banking records.</p>
+<section>
+<h2>Draft an explanation</h2>
+<form id="draft">
+<label>Example <select id="example"><option value="TX101">Transfer fee</option><option value="TX201">Transfer reversal</option></select></label>
+<label>Account ID <input id="account" value="A100" maxlength="20" required></label>
+<label>Transaction ID <input id="transaction" value="TX101" maxlength="20" required></label>
+<label>Question <textarea id="question" maxlength="1000" required>Why was INR 5 deducted from my account?</textarea></label>
+<button type="submit">Generate draft</button>
+</form>
+<div id="draftResult" class="result" aria-live="polite"></div>
+</section>
+<section>
+<h2>Officer approval</h2>
+<label>Review ID <input id="reviewId"></label>
+<label>Officer name <input id="officer" maxlength="120"></label>
+<label>Edited wording (optional) <textarea id="edits" maxlength="8000"></textarea></label>
+<button data-action="inspect">Inspect evidence</button>
+<button data-action="approve">Approve</button>
+<button data-action="show-approved">Show approved</button>
+<pre id="reviewResult" aria-live="polite"></pre>
+</section>
+</main>
+<script>
+const el = id => document.getElementById(id);
+function append(parent, tag, text, className = '') {
+  const child = document.createElement(tag);
+  child.textContent = text;
+  if (className) child.className = className;
+  parent.append(child);
+  return child;
+}
+function renderDraft(output, body) {
+  output.replaceChildren();
+  const card = append(output, 'article', '', 'draft-card');
+  append(card, 'span', 'Awaiting officer approval', 'draft-status');
+  append(card, 'h3', 'Transaction explanation');
+  const sources = new Map();
+  for (const line of body.split('\n').filter(line => line.trim())) {
+    const refs = [];
+    const wording = line.replace(/\[((?:TX|EV)\d+|[^\[\]\r\n]+\.pdf, p\. \d+)\]/gi, (_, source) => {
+      if (!sources.has(source)) sources.set(source, sources.size + 1);
+      refs.push(sources.get(source));
+      return '';
+    });
+    const paragraph = append(card, 'p', wording.trim());
+    if (refs.length) append(paragraph, 'sup', '[' + [...new Set(refs)].join(', ') + ']', 'source-marker');
+  }
+  if (sources.size) {
+    append(card, 'h3', 'Evidence used');
+    const list = append(card, 'ul', '', 'source-list');
+    for (const [source, number] of sources) append(list, 'li', number + ' · ' + source);
+  }
+}
+el('example').onchange = event => {
+  const id = event.target.value;
+  el('transaction').value = id;
+  el('question').value = id === 'TX101' ? 'Why was INR 5 deducted from my account?' : 'Why was this transfer reversed?';
+};
+async function send(path, body, output, button) {
+  button.disabled = true;
+  output.textContent = 'Working…';
+  try {
+    const response = await fetch(path, {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Request could not be completed.');
+    output.textContent = data.reply;
+    return data.reply;
+  } catch (error) {
+    output.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+el('draft').onsubmit = async event => {
+  event.preventDefault();
+  el('reviewId').value = '';
+  el('edits').value = '';
+  el('reviewResult').textContent = '';
+  const reply = await send('/api/draft', {
+    account_id:el('account').value, transaction_id:el('transaction').value, question:el('question').value
+  }, el('draftResult'), event.submitter);
+  const match = reply?.match(/^Review ID: ([a-f0-9]{32})$/m);
+  if (match) {
+    el('reviewId').value = match[1];
+    renderDraft(el('draftResult'), reply.slice(match.index + match[0].length).trim());
+  }
+};
+document.querySelectorAll('[data-action]').forEach(button => {
+  button.onclick = () => send('/api/review', {
+    action:button.dataset.action, review_id:el('reviewId').value.trim(),
+    reviewer:el('officer').value, text:el('edits').value
+  }, el('reviewResult'), button);
+});
+</script>
+</body>
+</html>

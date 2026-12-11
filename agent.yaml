@@ -1,0 +1,29 @@
+chain_type: LANG_GRAPH_V2
+
+llms:
+  writer:
+    llm_type: BYO_LLM
+    provider: ollama
+    model: "qwen3:4b-instruct"
+    endpoint: http://localhost:11434
+    model_kwargs: {max_tokens: 256, temperature: 0, num_ctx: 8192}
+
+lambdas:
+  explain:
+    name: explain
+    description: Fetch transaction evidence, retrieve policies, and save a sourced draft.
+    lambda_class: agent.nodes.Explain
+    lambda_schema:
+      members_annotations: {request: dict}
+
+graphs:
+  draft:
+    primary:
+      start: [explain]
+      explain: [end]
+
+graph_states:
+  draft:
+    primary:
+      name: DraftState
+      members_annotations: {request: dict, reply: str, evidence: dict}

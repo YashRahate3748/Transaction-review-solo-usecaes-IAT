@@ -1,0 +1,7 @@
+ollama: http://localhost:11434
+embedding_model: "qwen3-embedding:0.6b"
+chunk_size: 850
+chunk_overlap: 80
+documents:
+  - {file: transfer-fee.pdf, case: TRANSFER_FEE, product: STANDARD, from: "2026-01-01", until: "2026-12-31"}
+  - {file: transfer-reversal.pdf, case: REVERSAL, product: STANDARD, from: "2026-01-01", until: "2026-12-31"}
